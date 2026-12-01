@@ -478,6 +478,7 @@ function hostOrder(handles, today, skip = new Set()) {
  */
 const APART_MAX = 20;
 const HOST_SKIP_MAX = 30;
+const SPREAD_MAX = 30;
 const RULES_KEY = 'roulette_rules';
 
 async function ensureMeta(c) {
@@ -485,18 +486,32 @@ async function ensureMeta(c) {
   await run(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
 }
 
-/** DB 에 적어둔 세부 규칙. {apart:[[a,b]...], skip:[아이디...]} */
+/**
+ * DB 에 적어둔 세부 규칙. {apart:[[a,b]...], skip:[아이디...], spread:[아이디...]}
+ *
+ * `apart` 와 `spread` 는 **다른 것이다.**
+ *   apart  — 이 둘은 **반드시** 갈라놓는다. 못 지키는 조합은 아예 버린다.
+ *   spread — 이 사람들이 **가급적** 한 팀에 몰리지 않게 한다. 고르게 퍼진 쪽을
+ *            고를 뿐, 못 지킨다고 버리지 않는다.
+ *
+ * 셋이 넘는 사람을 apart 로 묶으면 안 된다 — 7명을 두 팀에 나누면 비둘기집
+ * 원리로 한 팀에 넷이 몰리므로 모든 짝을 지키는 조합이 **아예 없고**, 그러면
+ * `splitTeams` 가 조용히 전부 포기해 **먼저 걸어둔 짝까지 같이 풀린다.**
+ * 실측(대상 7명·일반 7명·50판): 21쌍을 넣었더니 한 쌍만 걸었을 때 0/50 이던
+ * 것이 22/50 으로 되돌아갔다. 여럿을 흩는 일은 `spread` 가 맡는다.
+ */
 async function loadRules(c) {
   await ensureMeta(c);
   const rows = c
     ? (await c.query(`SELECT value FROM app_meta WHERE key = $1`, [RULES_KEY])).rows
     : await q(`SELECT value FROM app_meta WHERE key = $1`, [RULES_KEY]);
-  let apart = [], skip = [];
+  let apart = [], skip = [], spread = [];
   if (rows.length) {
     try {
       const v = JSON.parse(rows[0].value) || {};
       if (Array.isArray(v.apart)) apart = v.apart;
       if (Array.isArray(v.skip)) skip = v.skip;
+      if (Array.isArray(v.spread)) spread = v.spread;
     } catch { /* 깨져 있으면 없는 셈 친다 */ }
   }
   // 환경변수도 함께 — 예전 방식으로 넣어둔 것이 있으면 살려준다
@@ -508,13 +523,21 @@ async function loadRules(c) {
     const h = String(x || '').trim();
     if (h) skip.push(h);
   }
+  for (const x of String(process.env.TEAM_SPREAD || '').split(',')) {
+    const h = String(x || '').trim();
+    if (h) spread.push(h);
+  }
   // 맞춰볼 때는 소문자로, 화면에 보일 때는 적은 그대로.
   const names = [...new Set(skip.map(h => String(h || '').trim()).filter(Boolean))]
     .slice(0, HOST_SKIP_MAX);
+  const spreadNames = [...new Set(spread.map(h => String(h || '').trim()).filter(Boolean))]
+    .slice(0, SPREAD_MAX);
   return {
     apart: cleanApart(apart),
     skip: new Set(names.map(h => h.toLowerCase())),
     skipNames: names,
+    spread: new Set(spreadNames),
+    spreadNames,
   };
 }
 
@@ -552,7 +575,7 @@ function cleanApart(list) {
  * 쪽으로 제비를 몰아준다(`seen`). 여전히 제비뽑기지만, 방금 한 편이었던
  * 사람과 또 묶이는 조합은 뒤로 빠진다.
  */
-function splitTeams(rows, sizes, seen = new Map(), apart = [], rate = new Map()) {
+function splitTeams(rows, sizes, seen = new Map(), apart = [], rate = new Map(), spread = new Set()) {
   // 기록이 없는 사람은 5할로 둔다 — 모른다는 뜻이지 못한다는 뜻이 아니다.
   const of = (p) => (rate.has(p.handle) ? rate.get(p.handle) : 0.5);
   // 허용폭은 **한 사람당 몇 %p** 로 잡는다. 팀이 커지면 합의 폭도 그만큼 커야
@@ -570,9 +593,9 @@ function splitTeams(rows, sizes, seen = new Map(), apart = [], rate = new Map())
     // 맞붙는 두 팀끼리만 견준다. 6명 팀과 5명 팀의 합을 맞대는 것은 뜻이 없고,
     // 어차피 한 경기 안의 두 팀은 인원이 같다.
     const sum = (part) => part.reduce((n, p) => n + of(p), 0);
-    let spread = 0;
+    let gap = 0;
     for (let i = 0; i < parts.length; i += 2) {
-      spread = Math.max(spread, Math.abs(sum(parts[i]) - sum(parts[i + 1])));
+      gap = Math.max(gap, Math.abs(sum(parts[i]) - sum(parts[i + 1])));
     }
 
     // 이 조합이 품고 있는 '요즘 자주 보던 짝'의 무게. 낮을수록 새 얼굴이다.
@@ -584,7 +607,17 @@ function splitTeams(rows, sizes, seen = new Map(), apart = [], rate = new Map())
         }
       }
     }
-    tries.push({ parts, spread, repeat });
+    // 흩어야 할 사람들이 **같은 팀에서 만난 짝의 수**. 한 팀에 k 명이 몰리면
+    // k*(k-1)/2 쌍이 생기므로, 이 값이 가장 작을 때가 가장 고르게 퍼진 것이다.
+    // 팀이 둘이든 넷이든, 팀 인원이 달라도 그대로 쓸 수 있다.
+    let clump = 0;
+    if (spread.size) {
+      for (const part of parts) {
+        const k = part.reduce((n, p) => n + (spread.has(p.handle) ? 1 : 0), 0);
+        clump += (k * (k - 1)) / 2;
+      }
+    }
+    tries.push({ parts, spread: gap, repeat, clump });
   }
 
   /* 같은 팀 금지 짝은 **먼저** 걸러낸다.
@@ -605,7 +638,22 @@ function splitTeams(rows, sizes, seen = new Map(), apart = [], rate = new Map())
   }
 
   const best = Math.min(...kept.map(t => t.spread));
-  const fair = kept.filter(t => t.spread <= best + slack);
+  let fair = kept.filter(t => t.spread <= best + slack);
+
+  /* 흩어야 할 사람들 — **실력 균형 안에서** 가장 고르게 퍼진 것만 남긴다.
+   *
+   * apart 와 달리 버리지 않고 **고를 뿐이다.** 7명을 두 팀에 나누면 한 팀에
+   * 넷이 몰리는 것을 피할 수 없으므로(비둘기집), '반드시' 로 두면 지킬 수 있는
+   * 조합이 하나도 없어 규칙 전체가 무효가 된다. 그래서 '가장 덜 몰린 쪽'을
+   * 고르는 방식으로 둔다 — 완벽히 못 갈라도 할 수 있는 만큼은 한다.
+   *
+   * 실력 균형보다 **뒤에** 두는 까닭은, 앞에 두면 고르게 퍼뜨리느라 한쪽 팀이
+   * 세지기 때문이다. 경기가 재미없어지는 쪽이 더 큰 손해다.
+   */
+  if (spread.size) {
+    const low = Math.min(...fair.map(t => t.clump));
+    fair = fair.filter(t => t.clump <= low);
+  }
 
   // 고른 것들 중에서 다시 신선한 쪽만 남긴다. 한계를 절대값이 아니라 이번에
   // 나온 폭(span)의 비율로 잡는 까닭은, 무게가 사람 수·판 수에 따라 몇 배씩
@@ -687,7 +735,7 @@ async function hostDraw(req, res, b) {
       const seen = await recentTeammates(c);
       const rate = await careerRates(c, entries);
       const rules = await loadRules(c);
-      const parts = splitTeams(rows, sizes, seen, rules.apart, rate);
+      const parts = splitTeams(rows, sizes, seen, rules.apart, rate, rules.spread);
       const names = TEAM_NAMES.slice(0, teams);
       const today = await hostCountToday(c);
       const teamRows = parts.map((handles, i) => ({
@@ -893,7 +941,9 @@ async function hostLog(req, res) {
     // 리더·웹마스터에게는 세부 규칙을 그대로 돌려준다 — 거기서 고칠 수 있게.
     const boss = await currentAdmin(req);
     const rules = boss ? await loadRules(null) : null;
-    const cfg = rules ? { apart: rules.apart, skip: rules.skipNames } : null;
+    const cfg = rules
+      ? { apart: rules.apart, skip: rules.skipNames, spread: rules.spreadNames }
+      : null;
 
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({
@@ -918,10 +968,14 @@ async function rulesSave(req, res, b) {
       (Array.isArray(b.skip) ? b.skip : [])
         .map(x => String(x || '').trim()).filter(Boolean)
     )].slice(0, HOST_SKIP_MAX);
+    const spread = [...new Set(
+      (Array.isArray(b.spread) ? b.spread : [])
+        .map(x => String(x || '').trim()).filter(Boolean)
+    )].slice(0, SPREAD_MAX);
 
     // 명단에 없는 아이디는 돌려보낸다. 오타가 나면 아무 일도 안 일어나는데
     // 화면에 표시를 안 남기는 규칙이라 **틀린 줄도 모른 채** 지나간다.
-    const names = [...new Set([...apart.flat(), ...skip])];
+    const names = [...new Set([...apart.flat(), ...skip, ...spread])];
     if (names.length) {
       const found = new Set((await q(
         `SELECT handle FROM players WHERE handle = ANY($1)`, [names])).map(r => r.handle));
@@ -934,12 +988,12 @@ async function rulesSave(req, res, b) {
     await q(
       `INSERT INTO app_meta (key, value) VALUES ($1, $2)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-      [RULES_KEY, JSON.stringify({ apart, skip })]
+      [RULES_KEY, JSON.stringify({ apart, skip, spread })]
     );
     // 기록에는 **개수만** 남긴다 — 감사 기록도 누가 찍히면 안 된다.
-    await audit(me, 'roulette_rules', { apart: apart.length, skip: skip.length });
+    await audit(me, 'roulette_rules', { apart: apart.length, skip: skip.length, spread: spread.length });
     const now = await loadRules(null);
-    res.status(200).json({ ok: true, cfg: { apart: now.apart, skip: now.skipNames } });
+    res.status(200).json({ ok: true, cfg: { apart: now.apart, skip: now.skipNames, spread: now.spreadNames } });
   } catch (e) {
     res.status(500).json({ error: '저장하지 못했습니다: ' + e.message });
   }
