@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 197;
+const APP_VERSION = 198;
 let toldToRefresh = false;
 
 /**
@@ -593,6 +593,11 @@ function medalClass(rank) { return rank === 1 ? 'rank1' : rank === 2 ? 'rank2' :
  *
  * 등수 숫자 칸이 아니라 **아이디 뒤**에 단다 — 숫자 자리에 넣으면 1~3위만
  * 글자 크기가 달라져 4위 아래와 줄이 안 맞는다.
+ *
+ * 메달 안에는 숫자를 넣지 않는다. 등수는 바로 왼쪽 Rank 칸에 이미 적혀 있어
+ * 같은 숫자를 두 번 적는 꼴이고, 19px 안의 글자는 작아서 읽히지도 않는다.
+ * 대신 `aria-label`·`title` 에 '1위' 를 남겨 화면을 못 보는 사람과 마우스를
+ * 올린 사람에게는 등수가 전해지게 한다 — 색만으로는 금과 동이 비슷해 보인다.
  */
 function medalIcon(rank) {
   const n = Number(rank) || 0;
@@ -603,7 +608,8 @@ function medalIcon(rank) {
     + '<path d="M8 1 L10.5 7 L13.5 7 L11 1 Z" fill="currentColor" opacity=".55"/>'
     + '<path d="M16 1 L13.5 7 L10.5 7 L13 1 Z" fill="currentColor" opacity=".35"/>'
     + '<circle cx="12" cy="15" r="7.6" fill="currentColor"/>'
-    + `<text x="12" y="18.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--surface)">${n}</text>`
+    // 숫자를 뺐으니 원이 밋밋하다. 안쪽에 테두리를 한 줄 넣어 메달로 읽히게 한다.
+    + '<circle cx="12" cy="15" r="5.1" fill="none" stroke="var(--surface)" stroke-width="1" opacity=".55"/>'
     + '</svg></span>';
 }
 
