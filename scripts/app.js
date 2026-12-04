@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 196;
+const APP_VERSION = 197;
 let toldToRefresh = false;
 
 /**
@@ -1001,15 +1001,19 @@ function renderTop5() {
   const list = viewPlayers();
   const byPoint = [...list].sort((a, b) => b.point - a.point).slice(0, TOP_N);
 
+  // 메달은 이 표의 자리 그대로다 — 여기 1위가 곧 POINT 1위라 순위표와 같다.
+  // 다만 0점에는 안 단다(매달 1일에는 모두 0점이다).
   document.getElementById('topPointBody').innerHTML = byPoint.map((p, i) => `
-    <tr><td class="rank-cell ${medalClass(i + 1)}">${i + 1}</td><td>${whoName(p.handle)}</td>
+    <tr><td class="rank-cell ${medalClass(i + 1)}">${i + 1}</td>
+    <td>${whoName(p.handle)}${p.point > 0 ? medalIcon(i + 1) : ''}</td>
     <td class="clan-tag">${esc(p.clan)}</td><td>${p.point}</td>
     <td class="win-txt">${p.wins}</td></tr>`).join('');
 
   const streakBody = document.getElementById('topStreakBody');
   if (streakBody) {
     streakBody.innerHTML = bestStreaks().map((p, i) => `
-      <tr><td class="rank-cell ${medalClass(i + 1)}">${i + 1}</td><td>${whoName(p.handle)}</td>
+      <tr><td class="rank-cell ${medalClass(i + 1)}">${i + 1}</td>
+      <td>${whoName(p.handle)}${medalIcon(i + 1)}</td>
       <td class="clan-tag">${esc(p.clan)}</td>
       <td><span class="streak-pos">${p.best}연승</span></td>
       <td class="win-txt">${p.wins}</td></tr>`).join('')
@@ -1028,7 +1032,8 @@ function renderTop5() {
   const ratioBody = document.getElementById('topRatioBody');
   if (ratioBody) {
     ratioBody.innerHTML = byRatio.map((p, i) => `
-      <tr><td class="rank-cell ${medalClass(i + 1)}">${i + 1}</td><td>${whoName(p.handle)}</td>
+      <tr><td class="rank-cell ${medalClass(i + 1)}">${i + 1}</td>
+      <td>${whoName(p.handle)}${medalIcon(i + 1)}</td>
       <td class="clan-tag">${esc(p.clan)}</td>
       <td>${ratio(p)}%</td>
       <td class="win-txt">${p.wins}</td></tr>`).join('')
@@ -1075,7 +1080,7 @@ function renderClanTop() {
     const rate = total ? Math.round((c.wins / total) * 1000) / 10 : 0;
     return `<tr>
       <td class="rank-cell ${medalClass(c.rank)}">${c.rank}${c.tied ? '<span class="tie-tag">동률</span>' : ''}</td>
-      <td class="clan-tag" style="font-size:15px;">${esc(c.clan)}</td>
+      <td class="clan-tag" style="font-size:15px;">${esc(c.clan)}${c.point > 0 ? medalIcon(c.rank) : ''}</td>
       <td>${c.members}명</td>
       <td>${c.point}</td>
       <td class="win-txt">${c.wins}</td>
