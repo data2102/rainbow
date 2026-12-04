@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 195;
+const APP_VERSION = 196;
 let toldToRefresh = false;
 
 /**
@@ -587,6 +587,44 @@ function ratio(p) {
 }
 function findPlayer(handle) { return players.find(p => p.handle === handle); }
 function medalClass(rank) { return rank === 1 ? 'rank1' : rank === 2 ? 'rank2' : rank === 3 ? 'rank3' : ''; }
+
+/**
+ * 순위표 1·2·3위에 다는 메달. 색은 CSS 가 맡고 여기서는 모양만 그린다.
+ *
+ * 등수 숫자 칸이 아니라 **아이디 뒤**에 단다 — 숫자 자리에 넣으면 1~3위만
+ * 글자 크기가 달라져 4위 아래와 줄이 안 맞는다.
+ */
+function medalIcon(rank) {
+  const n = Number(rank) || 0;
+  if (n < 1 || n > 3) return '';
+  const label = n + '위';
+  return `<span class="rank-medal m${n}" role="img" aria-label="${label}" title="${label}">`
+    + '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">'
+    + '<path d="M8 1 L10.5 7 L13.5 7 L11 1 Z" fill="currentColor" opacity=".55"/>'
+    + '<path d="M16 1 L13.5 7 L10.5 7 L13 1 Z" fill="currentColor" opacity=".35"/>'
+    + '<circle cx="12" cy="15" r="7.6" fill="currentColor"/>'
+    + `<text x="12" y="18.4" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--surface)">${n}</text>`
+    + '</svg></span>';
+}
+
+/**
+ * 메달을 받을 세 사람. **POINT 순위**로 정한다.
+ *
+ * 표의 `rank` 는 지금 정렬을 따르므로 Win 순으로 바꾸면 1위가 달라진다.
+ * 메달이 줄 위치를 따라가면 '정렬을 바꿨더니 금메달이 옮겨갔다' 가 된다 —
+ * 메달은 사람에게 붙는 것이지 줄에 붙는 것이 아니다.
+ *
+ * 0점은 메달을 주지 않는다. 매달 1일에는 모두 0점이라, 안 그러면 아직
+ * 한 판도 안 치른 달에 아이디 순서대로 금·은·동이 걸린다.
+ */
+function medalRanks(list) {
+  const map = new Map();
+  [...list].sort((a, b) => b.point - a.point)
+    .filter(p => p.point > 0)
+    .slice(0, 3)
+    .forEach((p, i) => map.set(p.handle, i + 1));
+  return map;
+}
 function pad2(n) { return String(n).padStart(2, '0'); }
 function formatDateTime(ts) {
   const d = new Date(ts);
@@ -887,6 +925,7 @@ function renderStanding() {
   const q = document.getElementById('searchInput').value.trim().toLowerCase();
   const tbody = document.querySelector('#standingTable tbody');
   const ranked = sortedPlayers().map((p, i) => ({ ...p, rank: i + 1 }));
+  const medals = medalRanks(viewPlayers());
   const filtered = q
     ? ranked.filter(p => p.handle.toLowerCase().includes(q) || p.clan.toLowerCase().includes(q))
     : ranked;
@@ -904,7 +943,7 @@ function renderStanding() {
     const topRow = p.rank <= STANDING_HIGHLIGHT ? ' class="top-rank-row"' : '';
     return `<tr${topRow}>
       <td class="rank-cell ${medalClass(p.rank)}">${p.rank}</td>
-      <td>${whoName(p.handle)}</td>
+      <td>${whoName(p.handle)}${medalIcon(medals.get(p.handle))}</td>
       <td class="clan-tag">${esc(p.clan)}</td>
       <td>${p.point}</td>
       <td class="game-txt">${p.wins + p.losses}</td>
