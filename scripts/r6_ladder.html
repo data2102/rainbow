@@ -4332,6 +4332,12 @@ if (/[?&]room=\d+/.test(location.search)) {
       <div class="panel-head">
         <h2>이번 사다리 · This Ladder</h2>
         <span class="rl-when" id="ldWhen"></span>
+        <button type="button" class="btn-share" id="ldShareBtn" style="margin-left:auto;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 16V4"/><path d="M8 8l4-4 4 4"/>
+            <path d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"/>
+          </svg>사다리 결과 공유하기</button>
       </div>
       <div class="ld-wrap"><svg class="ld-svg" id="ldSvg" role="img" aria-label="사다리"></svg></div>
       <div class="ld-hint">이름을 짚으면 그 사람의 길만 밝아집니다 · 누르면 그대로 고정됩니다.</div>

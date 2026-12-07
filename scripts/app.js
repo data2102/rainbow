@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 204;
+const APP_VERSION = 205;
 let toldToRefresh = false;
 
 /**
@@ -1090,18 +1090,196 @@ async function rlShare() {
   } catch (e) { showToast('그림을 만들지 못했습니다: ' + e.message); }
 }
 
+/* ---------- 사다리 결과 그림 ----------
+ *
+ * 룰렛 그림과 같은 틀이다(제목 줄 · 내용 · 바닥 줄). 다만 **사다리는 그림을
+ * 같이 넣는다** — 이 기능의 요점이 '눈으로 따라가 확인할 수 있다'는 것이라
+ * 팀 명단만 보내면 받는 사람에게는 룰렛과 다를 바가 없다.
+ *
+ * 긋는 규칙은 화면(`ldRenderSvg`)과 같다. 서버가 보낸 가로줄만 긋고 길도
+ * 그 가로줄을 따라 걷는다 — 여기서 따로 계산하면 화면과 그림이 어긋난다.
+ */
+const LDI = { pad: 36, step: 22, lh: 26, edge: 44 };
+const LD_A = '#f2554a';   // A 팀 길 — 어두운 화면의 --rise
+const LD_B = '#e0a83c';   // B 팀 길 — 어두운 화면의 --top-rank
+
+/**
+ * 그림 너비 — 여섯 명부터는 넓힌다.
+ *
+ * 760px 에 여덟 줄을 세우면 칸이 92px 이 되는데 `LOTUS_MEGA` 같은 아이디가
+ * 그보다 넓다. 양 끝 이름은 그림 밖으로 나가고 가운데 이름끼리는 맞닿았다.
+ * 이름을 더 줄이는 쪽보다 종이를 넓히는 쪽이 읽기 좋다.
+ */
+function ldImgW(d) { return (d.legs || []).length >= 6 ? 900 : 760; }
+
+/** 칸 안에 들어가게 이름을 줄인다 — 자른 티는 … 로 남긴다. */
+function ldFitName(x, h, max) {
+  if (x.measureText(h).width <= max) return h;
+  let s = h;
+  while (s.length > 1 && x.measureText(s + '…').width > max) s = s.slice(0, -1);
+  return s + '…';
+}
+
+/** 한 번은 높이만 재고(probe), 한 번은 그린다 — 인원·가로줄 수가 판마다 다르다. */
+function ldDrawShare(x, d, probe) {
+  const F = '"Noto Sans KR","Pretendard",-apple-system,"Malgun Gothic",sans-serif';
+  const on = !probe;
+  const L = LDI.pad, W = ldImgW(d);
+  const col = (t) => (String(t).toUpperCase() === 'A' ? LD_A : LD_B);
+  let y = L + 8;
+
+  if (on) {
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = '#e8c863'; x.font = `700 15px ${F}`;
+    x.fillText('사다리 타기', L, y);
+    x.fillStyle = 'rgba(242,239,230,.5)'; x.font = `400 13px ${F}`;
+    x.textAlign = 'right'; x.fillText('R6 LADDER', W - L, y); x.textAlign = 'left';
+  }
+  y += 26;
+  if (on) {
+    x.fillStyle = 'rgba(242,239,230,.7)'; x.font = `400 14px ${F}`;
+    x.fillText(`${formatDateTime(d.ts)} · ${d.by} 님이 탐`, L, y);
+  }
+  y += 18;
+
+  /* ---- 사다리 ---- */
+  const legs = d.legs || [];
+  const n = legs.length;
+  const rungs = d.rungs || [];
+  const rows = Math.max(1, rungs.reduce((m, r) => Math.max(m, r[0]), -1) + 1);
+  // 두 명일 때 640px 짜리 한 칸이 되지 않도록 칸 너비에 뚜껑을 씌운다
+  const GAP = Math.min(150, Math.floor((W - L * 2 - LDI.edge * 2) / Math.max(1, n - 1)));
+  const x0 = Math.round((W - GAP * (n - 1)) / 2);
+  const top = y + 34;                        // 위 이름 자리를 띄우고 시작
+  const bot = top + LDI.step * (rows + 1);
+  const px = (c) => x0 + GAP * c;
+  const py = (r) => top + LDI.step * (r + 1);
+
+  if (on) {
+    // 뼈대 — 화면과 같은 색, 같은 굵기
+    x.strokeStyle = '#5c6150'; x.lineWidth = 2.5; x.lineCap = 'round';
+    for (let c = 0; c < n; c++) {
+      x.beginPath(); x.moveTo(px(c), top); x.lineTo(px(c), bot); x.stroke();
+    }
+    for (const [r, c] of rungs) {
+      x.beginPath(); x.moveTo(px(c), py(r)); x.lineTo(px(c + 1), py(r)); x.stroke();
+    }
+
+    // 길 — 사람마다 조금씩 어긋나게 그어야 겹치는 구간에서 둘 다 보인다
+    const SHIFT = n <= 4 ? 3.4 : 2.6;
+    const res = d.result || [];
+    x.lineWidth = 3; x.lineJoin = 'round';
+    res.forEach((r, k) => {
+      const start = legs.indexOf(r.handle);
+      if (start < 0) return;
+      const off = (k - (res.length - 1) / 2) * SHIFT;
+      const qx = (c) => px(c) + off, qy = (v) => v + off;
+      const pts = [[qx(start), top]];
+      let at = start;
+      for (let row = 0; row < rows; row++) {
+        const right = rungs.some(([rr, cc]) => rr === row && cc === at);
+        const left  = rungs.some(([rr, cc]) => rr === row && cc === at - 1);
+        if (!right && !left) continue;
+        const to = right ? at + 1 : at - 1;
+        pts.push([qx(at), qy(py(row))], [qx(to), qy(py(row))]);
+        at = to;
+      }
+      pts.push([qx(at), bot]);
+      x.strokeStyle = col(r.team);
+      x.beginPath();
+      pts.forEach((p, j) => (j ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])));
+      x.stroke();
+    });
+
+    // 위에는 이름, 아래에는 팀표 — 색을 못 가려도 A·B 글자가 답을 말한다
+    x.textAlign = 'center';
+    x.fillStyle = 'rgba(242,239,230,.75)'; x.font = `700 12px ${F}`;
+    // 칸 폭과 양 끝 여백 중 좁은 쪽에 맞춘다 — 맨 끝 이름이 그림 밖으로 나가면 안 된다
+    const nameMax = Math.min(GAP - 10, (x0 - L) * 2 - 6);
+    legs.forEach((h, i) => x.fillText(ldFitName(x, h, nameMax), px(i), top - 14));
+    x.font = `700 14px ${F}`;
+    (d.labels || []).forEach((t, i) => { x.fillStyle = col(t); x.fillText(String(t), px(i), bot + 22); });
+    x.textAlign = 'left';
+  }
+  y = bot + 42;
+
+  /* ---- 두 팀 ---- */
+  y += 20;
+  if (on) {
+    x.strokeStyle = 'rgba(255,255,255,.13)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(L, y - 16); x.lineTo(W - L, y - 16); x.stroke();
+  }
+  const colW = (W - L * 2 - 24) / 2;
+  const head = y;
+  let deepest = y;
+  ['A', 'B'].forEach((t, ci) => {
+    const cx = L + ci * (colW + 24);
+    let cy = head;
+    if (on) { x.fillStyle = col(t); x.font = `800 18px ${F}`; x.fillText(`${t} TEAM`, cx, cy); }
+    cy += 28;
+    (d.result || []).filter(r => r.team === t).sort((a, b) => a.slot - b.slot).forEach(r => {
+      if (on) {
+        x.fillStyle = 'rgba(242,239,230,.85)'; x.font = `400 15px ${F}`;
+        x.fillText(r.handle, cx, cy);
+      }
+      cy += LDI.lh;
+    });
+    deepest = Math.max(deepest, cy);
+  });
+  y = deepest + 18;
+
+  if (on) {
+    x.fillStyle = 'rgba(242,239,230,.4)'; x.font = `400 13px ${F}`;
+    x.fillText('r6rank.co.kr', L, y);
+    x.textAlign = 'right';
+    x.fillText('사다리는 서버가 긋고 서버가 읽습니다', W - L, y);
+    x.textAlign = 'left';
+  }
+  return y + LDI.pad - 8;
+}
+
+function ldShareCanvas(d) {
+  const S = 2;
+  const W = ldImgW(d);
+  const probe = document.createElement('canvas').getContext('2d');
+  const h = Math.round(ldDrawShare(probe, d, true));
+  const c = document.createElement('canvas');
+  c.width = W * S; c.height = h * S;
+  const x = c.getContext('2d');
+  x.scale(S, S);
+  const g = x.createLinearGradient(0, 0, W, h);
+  g.addColorStop(0, '#2b2d25'); g.addColorStop(0.6, '#1b1d17'); g.addColorStop(1, '#24150f');
+  x.fillStyle = g; x.fillRect(0, 0, W, h);
+  const r = x.createRadialGradient(W * 0.88, -40, 10, W * 0.88, -40, W * 0.8);
+  r.addColorStop(0, 'rgba(201,32,26,.30)'); r.addColorStop(1, 'rgba(201,32,26,0)');
+  x.fillStyle = r; x.fillRect(0, 0, W, h);
+  ldDrawShare(x, d, false);
+  return c;
+}
+
+async function ldShare() {
+  if (!ldDraw) { showToast('아직 탄 사다리가 없습니다.'); return; }
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const msg = await imgSend(ldShareCanvas(ldDraw), `사다리_${formatDateTime(ldDraw.ts).replace(/[: ]/g, '')}.png`);
+    if (msg) showToast(msg);
+  } catch (e) { showToast('그림을 만들지 못했습니다: ' + e.message); }
+}
+
+/**
+ * 선수 카드를 내보낸다 — 룰렛·사다리와 같은 길(`imgSend`)을 쓴다.
+ *
+ * 한때 여기만 `toDataURL` 로 내려받았다. 단추에는 '공유하기' 라고 적혀 있는데
+ * 휴대폰에서 눌러도 공유창이 안 뜨고 파일만 떨어졌다 — 글과 동작이 달랐다.
+ */
 async function pcSaveImage(handle) {
   const d = careerCache[handle];
   if (!d) { showToast('카드를 아직 다 불러오지 못했습니다.'); return; }
   try {
     // 글꼴이 아직 안 올라왔으면 네모로 찍힌다. 올라올 때까지 기다린다.
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    const c = pcCardCanvas(d);
-    const url = c.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = url; a.download = `${handle}.png`;
-    document.body.appendChild(a); a.click(); a.remove();
-    showToast('카드를 저장했습니다.');
+    const msg = await imgSend(pcCardCanvas(d), `${handle}.png`);
+    if (msg) showToast(msg);
   } catch (e) {
     showToast('카드를 만들지 못했습니다: ' + e.message);
   }
@@ -8398,6 +8576,9 @@ function initLadderEvents() {
 
   const go = document.getElementById('ldGo');
   if (go) go.addEventListener('click', ldGo);
+
+  const ldShareB = document.getElementById('ldShareBtn');
+  if (ldShareB) ldShareB.addEventListener('click', ldShare);
 
   // 이름을 짚으면 그 길만, 누르면 고정. 결과 칸은 탈 때마다 새로 지으므로
   // 바깥 테두리에서 한 번만 받는다.
