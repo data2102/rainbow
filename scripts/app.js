@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 198;
+const APP_VERSION = 199;
 let toldToRefresh = false;
 
 /**
@@ -732,6 +732,198 @@ async function showPlayerCard(handle) {
   openModal(pcShell(handle, d.clanText, pcBody(d)));
 }
 
+/**
+ * 선수 카드를 그림 한 장으로 저장한다.
+ *
+ * 화면을 그대로 찍는 것이 아니라 **캔버스에 새로 그린다.** 바깥 라이브러리를
+ * 쓰지 않으려는 것이고(이 사이트는 파일 하나로 돈다), 화면 레이아웃이 바뀌어도
+ * 카드 그림은 흔들리지 않게 하려는 것이다. 서버는 한 번도 부르지 않는다.
+ */
+const PCI = { w: 600, pad: 40 };
+
+function pciMedal(ctx, x, y, r, color) {
+  ctx.save();
+  ctx.fillStyle = color;
+  // 리본 두 가닥
+  ctx.globalAlpha = 0.55;
+  ctx.beginPath(); ctx.moveTo(x - r * 0.52, y - r * 1.85);
+  ctx.lineTo(x - r * 0.2, y - r * 0.1); ctx.lineTo(x + r * 0.2, y - r * 0.1);
+  ctx.lineTo(x - r * 0.14, y - r * 1.85); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath(); ctx.moveTo(x + r * 0.52, y - r * 1.85);
+  ctx.lineTo(x + r * 0.2, y - r * 0.1); ctx.lineTo(x - r * 0.2, y - r * 0.1);
+  ctx.lineTo(x + r * 0.14, y - r * 1.85); ctx.closePath(); ctx.fill();
+  // 원판과 안쪽 테두리
+  ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 0.55; ctx.strokeStyle = '#1b1d17'; ctx.lineWidth = r * 0.13;
+  ctx.beginPath(); ctx.arc(x, y, r * 0.67, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
+/** 카드에 크게 세울 한 가지를 고른다 — 사람마다 자랑거리가 다르다. */
+function pciHero(d) {
+  const T = d.total || {};
+  const n = (T.wins || 0) + (T.losses || 0);
+  if (T.ratioRank && T.ratioRank <= 3 && n) {
+    return { big: pcRatio(T.wins, T.losses) + '%', cap: '누적 승률',
+             tag: `누적 승률 ${T.ratioRank}위`, medal: T.ratioRank };
+  }
+  if (T.rank && T.rank <= 3) {
+    return { big: String(T.point), cap: '누적 점수',
+             tag: `누적 순위 ${T.rank}위`, medal: T.rank };
+  }
+  return { big: n ? pcRatio(T.wins, T.losses) + '%' : '—', cap: '누적 승률',
+           tag: `누적 ${T.rank || '-'}위 / ${T.of || 0}명`, medal: 0 };
+}
+
+/**
+ * 카드 한 장을 그린다. `probe` 로 부르면 **그리지 않고 높이만** 돌려준다 —
+ * 이번 달 기록이 없으면 '자주 함께한 선수' 칸이 통째로 빠지는데, 높이를
+ * 고정해 두면 그만큼 아래가 텅 빈 채로 저장된다.
+ */
+function pcDraw(x, d, probe) {
+  const F = '"Noto Sans KR","Pretendard",-apple-system,"Malgun Gothic",sans-serif';
+  const T = d.total || {}, M = d.month || {};
+  const L = PCI.pad;
+  let y = PCI.pad + 10;
+  const on = !probe;
+  const line = (yy) => { if (!on) return;
+    x.strokeStyle = 'rgba(255,255,255,.13)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(L, yy); x.lineTo(PCI.w - L, yy); x.stroke(); };
+
+  x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+  if (on) {
+    x.fillStyle = '#e8c863'; x.font = `700 15px ${F}`;
+    x.fillText(d.clanText || d.clan || '무소속', L, y);
+    x.fillStyle = 'rgba(242,239,230,.5)'; x.font = `400 13px ${F}`;
+    x.textAlign = 'right'; x.fillText('R6 LADDER', PCI.w - L, y); x.textAlign = 'left';
+  }
+
+  y += 46;
+  if (on) { x.fillStyle = '#f2efe6'; x.font = `800 40px ${F}`; x.fillText(d.handle, L, y); }
+
+  const hero = pciHero(d);
+  y += 34;
+  let tagX = L;
+  if (hero.medal) {
+    const col = ['', '#d9a520', '#a7b0bb', '#c0875a'][hero.medal] || '#d9a520';
+    if (on) pciMedal(x, L + 11, y - 4, 11, col);
+    tagX = L + 32;
+  }
+  x.font = `400 14px ${F}`;
+  const tw = x.measureText(hero.tag).width + 20;
+  if (on) {
+    x.fillStyle = 'rgba(255,255,255,.10)';
+    if (x.roundRect) { x.beginPath(); x.roundRect(tagX, y - 17, tw, 25, 13); x.fill(); }
+    x.fillStyle = 'rgba(242,239,230,.92)'; x.fillText(hero.tag, tagX + 10, y);
+  }
+
+  y += 28; line(y);
+  y += 62;
+  x.font = `800 56px ${F}`;
+  if (on) { x.fillStyle = '#e8c863'; x.fillText(hero.big, L, y); }
+  const bw = x.measureText(hero.big).width;
+  if (on) { x.fillStyle = 'rgba(242,239,230,.6)'; x.font = `400 15px ${F}`;
+    x.fillText(hero.cap, L + bw + 12, y - 4); }
+  y += 22; line(y);
+
+  const cells = [
+    [String(T.wins || 0), '승'], [String(T.losses || 0), '패'],
+    [String(T.point || 0), '누적 점수'], [(T.rank ? T.rank + '위' : '—'), '누적 순위'],
+  ];
+  y += 48;
+  if (on) {
+    const cw = (PCI.w - L * 2) / 4;
+    cells.forEach((cell, i) => {
+      const cx = L + cw * i + cw / 2;
+      x.textAlign = 'center';
+      x.fillStyle = '#f2efe6'; x.font = `800 26px ${F}`; x.fillText(cell[0], cx, y);
+      x.fillStyle = 'rgba(242,239,230,.55)'; x.font = `400 13px ${F}`; x.fillText(cell[1], cx, y + 22);
+    });
+    x.textAlign = 'left';
+  }
+  y += 46; line(y);
+
+  y += 32;
+  if (on) { x.fillStyle = 'rgba(242,239,230,.85)'; x.font = `400 16px ${F}`;
+    x.fillText(`이번 달 · ${M.point || 0}점 ${M.wins || 0}승 ${M.losses || 0}패`, L, y); }
+
+  const mates = bestMates(d.mates).slice(0, 3);
+  if (mates.length) {
+    y += 20; line(y);
+    y += 30;
+    if (on) { x.fillStyle = 'rgba(242,239,230,.6)'; x.font = `400 14px ${F}`;
+      x.fillText('자주 함께한 선수', L, y); }
+    y += 30;
+    let mx = L;
+    for (const m of mates) {
+      x.font = `400 14px ${F}`;
+      const w = x.measureText(`${m.handle} ${m.games}`).width + 22;
+      if (mx + w > PCI.w - L) { mx = L; y += 32; }
+      if (on) {
+        x.fillStyle = 'rgba(255,255,255,.09)';
+        if (x.roundRect) { x.beginPath(); x.roundRect(mx, y - 18, w, 27, 13); x.fill(); }
+        x.fillStyle = 'rgba(242,239,230,.9)'; x.fillText(m.handle, mx + 11, y);
+        const hw = x.measureText(m.handle).width;
+        x.fillStyle = '#e8c863'; x.fillText(' ' + m.games, mx + 11 + hw, y);
+      }
+      mx += w + 8;
+    }
+  }
+
+  y += 44;
+  if (on) {
+    x.fillStyle = 'rgba(242,239,230,.4)'; x.font = `400 13px ${F}`;
+    x.fillText('r6rank.co.kr', L, y);
+    // 보고 있는 달이 아니라 **지금 달**을 적는다 — 카드의 '이번 달' 칸은
+    // career 응답의 month 라 늘 현재 달이다. 지난 달을 펼쳐 둔 채 저장하면
+    // 11월이라 적힌 카드에 12월 성적이 담긴다.
+    if (season) { x.textAlign = 'right';
+      x.fillText(season.label || '', PCI.w - L, y); x.textAlign = 'left'; }
+  }
+  return y + PCI.pad - 6;
+}
+
+function pcCardCanvas(d) {
+  const S = 2;                       // 2배로 그려 선명하게
+  // 1차: 높이만 잰다. 2차: 그 높이로 진짜 그린다.
+  const probe = document.createElement('canvas').getContext('2d');
+  const h = Math.round(pcDraw(probe, d, true));
+
+  const c = document.createElement('canvas');
+  c.width = PCI.w * S; c.height = h * S;
+  const x = c.getContext('2d');
+  x.scale(S, S);
+
+  const g = x.createLinearGradient(0, 0, PCI.w, h);
+  g.addColorStop(0, '#2b2d25'); g.addColorStop(0.6, '#1b1d17'); g.addColorStop(1, '#24150f');
+  x.fillStyle = g; x.fillRect(0, 0, PCI.w, h);
+  const r = x.createRadialGradient(PCI.w * 0.85, -40, 10, PCI.w * 0.85, -40, PCI.w * 0.9);
+  r.addColorStop(0, 'rgba(201,32,26,.34)'); r.addColorStop(1, 'rgba(201,32,26,0)');
+  x.fillStyle = r; x.fillRect(0, 0, PCI.w, h);
+
+  pcDraw(x, d, false);
+  return c;
+}
+
+async function pcSaveImage(handle) {
+  const d = careerCache[handle];
+  if (!d) { showToast('카드를 아직 다 불러오지 못했습니다.'); return; }
+  try {
+    // 글꼴이 아직 안 올라왔으면 네모로 찍힌다. 올라올 때까지 기다린다.
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const c = pcCardCanvas(d);
+    const url = c.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url; a.download = `${handle}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    showToast('카드를 저장했습니다.');
+  } catch (e) {
+    showToast('카드를 만들지 못했습니다: ' + e.message);
+  }
+}
+
 /** 'N전 N승 N패' 한 줄. 두 기간이 같은 모양으로 보여야 눈이 바로 견준다. */
 function recHtml(wins, losses) {
   return `<b>${wins + losses}</b><span class="pc-u">전</span>`
@@ -833,11 +1025,20 @@ function pcBody(d) {
       ${mateRows}
       ${thin ? `<div class="pc-foot">${MATE_MIN_GAMES}경기 미만은 표본이 적어 흐리게 두었습니다.</div>` : ''}
     </div>
-    <div class="pc-foot">궁합은 이번 달 기록입니다 · 취소된 경기는 빠집니다.</div>`;
+    <div class="pc-foot">궁합은 이번 달 기록입니다 · 취소된 경기는 빠집니다.</div>
+    <div class="pc-save">
+      <button type="button" class="btn-mini" data-pcsave="${esc(d.handle || '')}">카드 이미지 저장</button>
+    </div>`;
 }
 
 /** 이름을 누르는 길은 화면마다 따로 두지 않는다. 문서 한 곳에서 받는다. */
 function initWhoCard() {
+  // 카드 저장 단추. 카드가 모달 안에서 다시 그려지므로 문서에서 한 번만 받는다.
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-pcsave]');
+    if (b) { e.preventDefault(); e.stopPropagation(); pcSaveImage(b.getAttribute('data-pcsave')); }
+  });
+
   const open = (el) => {
     const h = el.getAttribute('data-pcard');
     if (h) showPlayerCard(h);
@@ -1045,6 +1246,44 @@ function renderTop5() {
       <td class="win-txt">${p.wins}</td></tr>`).join('')
       || `<tr><td colspan="5" class="log-empty">아직 이번 달 ${RATIO_MIN_GAMES}경기를 채운 선수가 없습니다.</td></tr>`;
   }
+}
+
+/**
+ * 명예의 전당 — 마감된 달의 1·2·3위.
+ *
+ * 값은 시즌을 닫을 때 `season_standings` 에 저장해 둔 것을 `/api/season` 이
+ * 그대로 실어 보낸다. 시즌 목록은 화면이 어차피 한 번 받아오므로 **요청이
+ * 늘지 않는다.** 이번 달은 아직 안 끝나서 올라오지 않는다 — 끝나야 기록이다.
+ *
+ * 달이 쌓이면 가로로 늘어나므로 최근 것부터 HOF_MAX 개만 보여준다.
+ */
+const HOF_MAX = 12;
+
+function renderHallOfFame() {
+  const panel = document.getElementById('hofPanel');
+  const grid = document.getElementById('hofGrid');
+  if (!panel || !grid) return;
+
+  const done = (seasons || [])
+    .filter(s => s.closedAt && (s.top3 || []).length)
+    .sort((a, b) => (b.startsAt || 0) - (a.startsAt || 0))
+    .slice(0, HOF_MAX);
+
+  panel.hidden = !done.length;
+  if (!done.length) return;
+
+  grid.innerHTML = done.map(s => {
+    const t = s.top3;
+    const first = t[0];
+    const rest = t.slice(1).map(p => `<div class="hcard-r">${medalIcon(p.rank)}
+      ${whoName(p.handle)}<i>${p.point}</i></div>`).join('');
+    return `<div class="hcard">
+      <div class="hcard-m">${esc(s.label)} · ${s.matches || 0}경기</div>
+      <div class="hcard-1">${medalIcon(1)}<b>${whoName(first.handle)}</b>
+        <span class="hsub">${first.point}점 · ${first.wins}승 ${first.losses}패</span></div>
+      ${rest}
+    </div>`;
+  }).join('');
 }
 
 /** 클랜별 합산 순위. 소속 선수들의 포인트·승·패를 더한다. */
@@ -1563,6 +1802,7 @@ function renderAll() {
   renderStanding();
   renderTop5();
   renderClanTop();
+  renderHallOfFame();
   renderChecklists();
   renderHistory();
   renderPending();
@@ -2865,6 +3105,7 @@ async function selectMonth(id) {
   renderStanding();
   renderTop5();
   renderClanTop();
+  renderHallOfFame();
   // 다른 달을 골랐는데 7쪽에 서 있으면 빈 화면을 본다
   historyPage = 1;
   renderHistory();

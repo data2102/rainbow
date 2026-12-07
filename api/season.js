@@ -24,16 +24,32 @@ export default async function handler(req, res) {
     }
     if (id) return res.status(200).json(await detail(id, current));
 
-    const [seasons, counts] = await Promise.all([
+    // 명예의 전당에 쓸 지난 달 1·2·3위. 마감할 때 이미 저장해 둔 값이라
+    // 다시 세지 않는다 — 쿼리 한 번이 늘 뿐이고 그마저 세 줄씩이다.
+    const [seasons, counts, tops] = await Promise.all([
       q(`SELECT * FROM seasons ORDER BY starts_at DESC`),
       q(`SELECT season, count(*)::int AS n FROM matches WHERE season IS NOT NULL GROUP BY season`),
+      q(`SELECT season_id, rank, handle, clan, point, wins, losses
+           FROM season_standings WHERE rank <= 3 ORDER BY season_id, rank`),
     ]);
     const matchCount = new Map(counts.map(r => [r.season, r.n]));
+    const top3 = new Map();
+    for (const r of tops) {
+      if (!top3.has(r.season_id)) top3.set(r.season_id, []);
+      top3.get(r.season_id).push({
+        rank: r.rank, handle: r.handle, clan: r.clan,
+        point: r.point, wins: r.wins, losses: r.losses,
+      });
+    }
 
     res.status(200).json({
       current,
       top: SUMMARY_TOP,
-      seasons: seasons.map(r => ({ ...rowToSeason(r), matches: matchCount.get(r.id) || 0 })),
+      seasons: seasons.map(r => ({
+        ...rowToSeason(r),
+        matches: matchCount.get(r.id) || 0,
+        top3: top3.get(r.id) || [],
+      })),
     });
   } catch (e) {
     res.status(500).json({ error: '시즌 조회 실패: ' + e.message });

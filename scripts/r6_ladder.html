@@ -576,6 +576,22 @@ tbody tr:hover td{ background:var(--surface-sunken); }
   color:var(--top-rank); font-size:var(--fs-subhead); font-weight:var(--fw-bold);
 }
 #standingTable tr.top-rank-row td:nth-child(2){ font-weight:var(--fw-bold); }
+/* 명예의 전당 — 달마다 카드 한 장 */
+.hgrid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:var(--sp-4); }
+.hcard{ border:1px solid var(--border); border-radius:var(--radius-md,12px);
+        padding:var(--sp-4) var(--sp-5); background:var(--surface-sunken); }
+.hcard-m{ font-size:var(--fs-footnote); color:var(--text-tertiary); margin-bottom:var(--sp-3); }
+.hcard-1{ display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+          padding-bottom:var(--sp-3); border-bottom:1px solid var(--border); margin-bottom:var(--sp-2); }
+.hcard-1 b{ font-size:var(--fs-subhead); color:var(--text-primary); }
+.hcard-1 .hsub{ width:100%; font-size:var(--fs-footnote); color:var(--text-secondary); padding-left:32px; }
+.hcard-r{ display:flex; align-items:center; gap:6px; font-size:var(--fs-caption);
+          color:var(--text-secondary); padding:2px 0; }
+.hcard-r i{ margin-left:auto; font-style:normal; font-size:var(--fs-footnote); color:var(--text-tertiary); }
+
+/* 선수 카드 저장 단추 */
+.pc-save{ display:flex; justify-content:flex-end; margin-top:var(--sp-3); }
+
 /* 순위표 1·2·3위 메달 — 아이디 뒤에 단다. 등수 숫자 열은 건드리지 않아
    4위 아래와 줄이 그대로 맞는다. 색은 금·은·동 그대로 쓰되 글자색으로 두어
    SVG 안쪽(currentColor)이 따라오게 한다. */
@@ -3847,6 +3863,17 @@ if (/[?&]room=\d+/.test(location.search)) {
         </table>
       </div>
       <div class="foot-note" id="clanNote"></div>
+    </div>
+
+    <!-- 명예의 전당. 마감된 달의 1·2·3위를 그대로 보여준다 — 값은 시즌을 닫을 때
+         season_standings 에 저장해 둔 것이라 다시 세지 않는다. 이번 달은 아직
+         끝나지 않았으므로 올라오지 않는다. -->
+    <div class="panel hud-corner" id="hofPanel" hidden>
+      <div class="panel-head"><h2>명예의 전당 · Hall of Fame</h2></div>
+      <div class="hgrid" id="hofGrid"></div>
+      <div class="foot-note" style="margin-bottom:0;">
+        마감된 시즌의 최종 순위입니다 · 이번 달은 끝나면 올라옵니다.
+      </div>
     </div>
   </div>
 
