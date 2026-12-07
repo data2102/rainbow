@@ -619,11 +619,14 @@ tbody tr:hover td{ background:var(--surface-sunken); }
 :root[data-theme="dark"] .vheat-legend i.h3{ background:#52703a; }
 :root[data-theme="dark"] .vheat-legend i.h4{ background:#72a04b; }
 
-/* 선수 카드 — 달마다 포인트 꺾은선 */
+/* 선수 카드 — 달마다 승률 꺾은선 */
 .pc-trend{ position:relative; margin-top:var(--sp-2); }
 .pc-trend svg{ width:100%; height:76px; display:block; overflow:visible; }
 .pt-area{ fill:var(--accent); opacity:.10; }
 .pt-line{ fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+/* 5할 기준선. 승률 그래프는 '5할 위냐 아래냐'가 먼저 읽혀야 한다 —
+   선이 없으면 오르내림만 보이고 잘한 달인지 못한 달인지는 안 보인다. */
+.pt-base{ stroke:var(--text-tertiary); stroke-width:1; stroke-dasharray:3 4; opacity:.55; }
 .pt-dot{ fill:var(--accent); }
 .pt-dot.live{ fill:var(--surface); stroke:var(--accent); stroke-width:2; }
 .pt-x{ position:relative; height:16px; margin-top:2px; }
