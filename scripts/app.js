@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 203;
+const APP_VERSION = 204;
 let toldToRefresh = false;
 
 /**
@@ -908,11 +908,28 @@ function pcCardCanvas(d) {
 }
 
 /**
+ * 손가락으로 쓰는 기계인지 — 휴대폰·태블릿이면 참.
+ *
+ * **마우스가 있는지로 가른다.** 화면 폭으로 가르면 창을 좁게 띄운 PC 를
+ * 휴대폰으로 보고, `maxTouchPoints` 만 보면 터치 되는 노트북이 휴대폰이 된다.
+ * 둘 다 맞아야 휴대폰으로 친다.
+ */
+function touchOnly() {
+  if (!(navigator.maxTouchPoints > 0)) return false;
+  return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+}
+
+/**
  * 그린 그림을 내보낸다 — 휴대폰이면 공유창, PC면 클립보드, 둘 다 안 되면 저장.
  *
  * **자동으로 카톡방에 쏘는 길은 없다.** 카카오는 오픈채팅방에 글을 넣는 공식
  * API 를 주지 않는다(`CLAUDE.md` 의 카카오톡 공지 항목). 그래서 할 수 있는
- * 최선이 '한 번 눌러 공유창까지'다.
+ * 최선이 '한 번 눌러 공유창까지'(휴대폰) · '한 번 눌러 Ctrl+V 까지'(PC)다.
+ *
+ * **PC 에서는 클립보드를 먼저 쓴다(v204).** 윈도우 크롬·엣지도 `navigator.share`
+ * 를 지원하므로 공유를 먼저 시도하면 PC 에서도 윈도우 공유창이 열리는데,
+ * **PC 카카오톡은 그 목록에 없다** — 열려 봐야 보낼 곳이 없고, 사용자는
+ * '공유했습니다' 라는 말만 보고 Ctrl+V 가 될 줄 안다. 실제로 그렇게 걸렸다.
  *
  * 저장은 **마지막 수단으로 늘 남겨둔다** — 구형 크롬(윈도우7)에는 공유도
  * 클립보드 그림 복사도 없다.
@@ -921,27 +938,31 @@ async function imgSend(canvas, filename) {
   const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
   if (!blob) throw new Error('그림을 만들지 못했습니다.');
 
-  // ① 휴대폰 — 공유창
-  try {
+  const share = async () => {
     const file = new File([blob], filename, { type: 'image/png' });
-    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-      await navigator.share({ files: [file] });
-      return '공유했습니다.';
+    if (!(navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share)) return null;
+    await navigator.share({ files: [file] });
+    return '공유했습니다.';
+  };
+  const copy = async () => {
+    if (!(navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined')) return null;
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return '복사했습니다 · 카톡방에서 Ctrl+V';
+  };
+
+  // 휴대폰은 공유창부터, PC 는 클립보드부터
+  for (const step of (touchOnly() ? [share, copy] : [copy, share])) {
+    try {
+      const msg = await step();
+      if (msg) return msg;
+    } catch (e) {
+      // 공유창을 사용자가 닫은 것은 잘못이 아니다 — 조용히 끝낸다
+      if (e && e.name === 'AbortError') return '';
+      // 권한이 없거나 안 되는 브라우저 — 다음 수를 쓴다
     }
-  } catch (e) {
-    // 사용자가 공유창을 닫은 것은 잘못이 아니다 — 조용히 넘어간다
-    if (e && e.name === 'AbortError') return '';
   }
 
-  // ② PC — 클립보드에 그림으로
-  try {
-    if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      return '복사했습니다 · 카톡방에서 Ctrl+V';
-    }
-  } catch { /* 권한이 없거나 안 되는 브라우저 */ }
-
-  // ③ 그래도 안 되면 저장
+  // 둘 다 안 되면 저장
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename;
