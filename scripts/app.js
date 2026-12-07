@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 199;
+const APP_VERSION = 200;
 let toldToRefresh = false;
 
 /**
@@ -907,6 +907,168 @@ function pcCardCanvas(d) {
   return c;
 }
 
+/**
+ * 그린 그림을 내보낸다 — 휴대폰이면 공유창, PC면 클립보드, 둘 다 안 되면 저장.
+ *
+ * **자동으로 카톡방에 쏘는 길은 없다.** 카카오는 오픈채팅방에 글을 넣는 공식
+ * API 를 주지 않는다(`CLAUDE.md` 의 카카오톡 공지 항목). 그래서 할 수 있는
+ * 최선이 '한 번 눌러 공유창까지'다.
+ *
+ * 저장은 **마지막 수단으로 늘 남겨둔다** — 구형 크롬(윈도우7)에는 공유도
+ * 클립보드 그림 복사도 없다.
+ */
+async function imgSend(canvas, filename) {
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('그림을 만들지 못했습니다.');
+
+  // ① 휴대폰 — 공유창
+  try {
+    const file = new File([blob], filename, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+      await navigator.share({ files: [file] });
+      return '공유했습니다.';
+    }
+  } catch (e) {
+    // 사용자가 공유창을 닫은 것은 잘못이 아니다 — 조용히 넘어간다
+    if (e && e.name === 'AbortError') return '';
+  }
+
+  // ② PC — 클립보드에 그림으로
+  try {
+    if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      return '복사했습니다 · 카톡방에서 Ctrl+V';
+    }
+  } catch { /* 권한이 없거나 안 되는 브라우저 */ }
+
+  // ③ 그래도 안 되면 저장
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return '이미지를 저장했습니다.';
+}
+
+/* ---------- 룰렛 결과 그림 ---------- */
+
+const RLI = { w: 760, pad: 36, lh: 30 };
+
+/** 한 번은 높이만 재고(probe), 한 번은 그린다 — 팀 수·인원이 판마다 다르다. */
+function rlDrawShare(x, d, probe) {
+  const F = '"Noto Sans KR","Pretendard",-apple-system,"Malgun Gothic",sans-serif';
+  const on = !probe;
+  const L = RLI.pad, W = RLI.w;
+  let y = RLI.pad + 8;
+
+  if (on) {
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = '#e8c863'; x.font = `700 15px ${F}`;
+    x.fillText('호스트 뽑기', L, y);
+    x.fillStyle = 'rgba(242,239,230,.5)'; x.font = `400 13px ${F}`;
+    x.textAlign = 'right'; x.fillText('R6 LADDER', W - L, y); x.textAlign = 'left';
+  }
+  y += 26;
+  if (on) {
+    x.fillStyle = 'rgba(242,239,230,.7)'; x.font = `400 14px ${F}`;
+    x.fillText(`${formatDateTime(d.ts)} · ${d.by} 님이 돌림`, L, y);
+  }
+  y += 14;
+
+  const many = (d.pairs || []).length > 1;
+  const byName = {};
+  for (const t of d.teams || []) byName[t.name] = t.order || [];
+
+  for (let i = 0; i < (d.pairs || []).length; i++) {
+    const p = d.pairs[i];
+    y += 26;
+    if (on) {
+      x.strokeStyle = 'rgba(255,255,255,.13)'; x.lineWidth = 1;
+      x.beginPath(); x.moveTo(L, y - 14); x.lineTo(W - L, y - 14); x.stroke();
+    }
+    if (many) {
+      if (on) { x.fillStyle = 'rgba(242,239,230,.6)'; x.font = `400 13px ${F}`;
+        x.fillText(`${i + 1}경기`, L, y); }
+      y += 24;
+    }
+    const colW = (W - L * 2 - 24) / 2;
+    const top = y;
+    let deepest = y;
+    [p.a, p.b].forEach((nm, ci) => {
+      const cx = L + ci * (colW + 24);
+      let cy = top;
+      const first = p.first === nm;
+      if (on) {
+        x.fillStyle = '#f2efe6'; x.font = `800 18px ${F}`;
+        x.fillText(`${nm} TEAM`, cx, cy);
+        if (first) {
+          const tw = x.measureText(`${nm} TEAM`).width;
+          x.font = `700 12px ${F}`;
+          const lab = '선호스트';
+          const lw = x.measureText(lab).width + 16;
+          x.fillStyle = 'rgba(201,32,26,.85)';
+          if (x.roundRect) { x.beginPath(); x.roundRect(cx + tw + 10, cy - 13, lw, 21, 10); x.fill(); }
+          x.fillStyle = '#fff'; x.fillText(lab, cx + tw + 18, cy + 2);
+        }
+      }
+      cy += 28;
+      (byName[nm] || []).forEach((h, j) => {
+        if (on) {
+          const host = j === 0;
+          x.font = `${host ? '800 17px' : '400 15px'} ${F}`;
+          x.fillStyle = host ? '#e8c863' : 'rgba(242,239,230,.85)';
+          x.fillText(`${j + 1}. ${h}`, cx, cy);
+          if (host) {
+            const hw = x.measureText(`${j + 1}. ${h}`).width;
+            x.fillStyle = 'rgba(242,239,230,.45)'; x.font = `400 12px ${F}`;
+            x.fillText('HOST', cx + hw + 10, cy);
+          }
+        }
+        cy += RLI.lh;
+      });
+      deepest = Math.max(deepest, cy);
+    });
+    y = deepest;
+  }
+
+  y += 24;
+  if (on) {
+    x.fillStyle = 'rgba(242,239,230,.4)'; x.font = `400 13px ${F}`;
+    x.fillText('r6rank.co.kr', L, y);
+    x.textAlign = 'right';
+    x.fillText('1순위가 못 잡으면 2순위 · 다시 돌릴 것 없습니다', W - L, y);
+    x.textAlign = 'left';
+  }
+  return y + RLI.pad - 8;
+}
+
+function rlShareCanvas(d) {
+  const S = 2;
+  const probe = document.createElement('canvas').getContext('2d');
+  const h = Math.round(rlDrawShare(probe, d, true));
+  const c = document.createElement('canvas');
+  c.width = RLI.w * S; c.height = h * S;
+  const x = c.getContext('2d');
+  x.scale(S, S);
+  const g = x.createLinearGradient(0, 0, RLI.w, h);
+  g.addColorStop(0, '#2b2d25'); g.addColorStop(0.6, '#1b1d17'); g.addColorStop(1, '#24150f');
+  x.fillStyle = g; x.fillRect(0, 0, RLI.w, h);
+  const r = x.createRadialGradient(RLI.w * 0.88, -40, 10, RLI.w * 0.88, -40, RLI.w * 0.8);
+  r.addColorStop(0, 'rgba(201,32,26,.30)'); r.addColorStop(1, 'rgba(201,32,26,0)');
+  x.fillStyle = r; x.fillRect(0, 0, RLI.w, h);
+  rlDrawShare(x, d, false);
+  return c;
+}
+
+async function rlShare() {
+  if (!rlDraw) { showToast('아직 뽑은 판이 없습니다.'); return; }
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const msg = await imgSend(rlShareCanvas(rlDraw), `룰렛_${formatDateTime(rlDraw.ts).replace(/[: ]/g, '')}.png`);
+    if (msg) showToast(msg);
+  } catch (e) { showToast('그림을 만들지 못했습니다: ' + e.message); }
+}
+
 async function pcSaveImage(handle) {
   const d = careerCache[handle];
   if (!d) { showToast('카드를 아직 다 불러오지 못했습니다.'); return; }
@@ -974,6 +1136,42 @@ function pcRankCell(rank, tied, of) {
   };
 }
 
+/**
+ * 달마다의 포인트를 작은 꺾은선 하나로. 지금까지 뛴 달이 둘 이상일 때만 그린다 —
+ * 점 하나짜리 그래프는 아무것도 말해주지 않는다.
+ *
+ * 세로축은 0 부터 잡는다. 최저값에서 시작하면 2점 차이가 절벽처럼 보인다.
+ * 진행 중인 달은 아직 끝나지 않았으므로 점을 속이 빈 동그라미로 둔다.
+ */
+function pcTrend(months) {
+  const ms = (months || []).filter(m => (m.wins + m.losses) > 0);
+  if (ms.length < 2) return '';
+  const W = 280, H = 76, P = 6;
+  const max = Math.max(...ms.map(m => m.point), 1);
+  const xs = (i) => P + (W - P * 2) * (ms.length === 1 ? 0.5 : i / (ms.length - 1));
+  const ys = (v) => H - P - (H - P * 2) * (v / max);
+  const pts = ms.map((m, i) => [xs(i), ys(m.point)]);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const area = `${line} L${pts[pts.length - 1][0].toFixed(1)} ${H - P} L${pts[0][0].toFixed(1)} ${H - P} Z`;
+  const dots = pts.map((p, i) => {
+    const m = ms[i];
+    return `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4"
+      class="pt-dot${m.live ? ' live' : ''}"><title>${esc(m.label)} · ${m.point}점 ${m.wins}승 ${m.losses}패</title></circle>`;
+  }).join('');
+  const labs = ms.map((m, i) =>
+    `<span style="left:${(xs(i) / W * 100).toFixed(1)}%">${esc(String(m.id).slice(5))}월</span>`).join('');
+  return `<div class="pc-sec">
+    <div class="pc-sec-h">달마다 포인트
+      <span class="pc-sec-note">최고 ${max}점 · 점에 올리면 자세히</span></div>
+    <div class="pc-trend">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="달마다 포인트 추이">
+        <path d="${area}" class="pt-area"/><path d="${line}" class="pt-line"/>${dots}
+      </svg>
+      <div class="pt-x">${labs}</div>
+    </div>
+  </div>`;
+}
+
 function pcBody(d) {
   // 지난 판에서 올린 서버가 아직 섞여 있을 수 있다. 없으면 누적만 채운다.
   const T = d.total || {
@@ -1025,6 +1223,7 @@ function pcBody(d) {
       ${mateRows}
       ${thin ? `<div class="pc-foot">${MATE_MIN_GAMES}경기 미만은 표본이 적어 흐리게 두었습니다.</div>` : ''}
     </div>
+    ${pcTrend(d.months)}
     <div class="pc-foot">궁합은 이번 달 기록입니다 · 취소된 경기는 빠집니다.</div>
     <div class="pc-save">
       <button type="button" class="btn-mini" data-pcsave="${esc(d.handle || '')}">카드 이미지 저장</button>
@@ -1033,6 +1232,11 @@ function pcBody(d) {
 
 /** 이름을 누르는 길은 화면마다 따로 두지 않는다. 문서 한 곳에서 받는다. */
 function initWhoCard() {
+  document.addEventListener('click', (e) => {
+    const m = e.target.closest && e.target.closest('[data-msshare]');
+    if (m) { e.preventDefault(); msShare(m.getAttribute('data-msshare')); }
+  });
+
   // 카드 저장 단추. 카드가 모달 안에서 다시 그려지므로 문서에서 한 번만 받는다.
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-pcsave]');
@@ -1282,8 +1486,128 @@ function renderHallOfFame() {
       <div class="hcard-1">${medalIcon(1)}<b>${whoName(first.handle)}</b>
         <span class="hsub">${first.point}점 · ${first.wins}승 ${first.losses}패</span></div>
       ${rest}
+      <div class="hcard-b"><button type="button" class="btn-mini" data-msshare="${esc(s.id)}">결산 이미지</button></div>
     </div>`;
   }).join('');
+}
+
+/* ---------- 월간 결산 그림 ---------- */
+
+const MSI = { w: 760, pad: 38 };
+
+/** 그 달 기록에서 결산거리를 뽑는다 — 최다 출전·최다 연승·가장 많이 붙은 짝 */
+function msStats(detail) {
+  const H = (e) => (e && typeof e === 'object' ? e.handle : e);
+  const ms = (detail.matches || []).filter(m => !m.voidedAt)
+    .sort((a, b) => (a.ts - b.ts) || ((a.id || 0) - (b.id || 0)));
+  const games = new Map(), run = new Map(), best = new Map(), pair = new Map();
+  const bump = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+  for (const m of ms) {
+    const W = (m.winners || []).map(H), L = (m.losers || []).map(H);
+    for (const h of W.concat(L)) bump(games, h, 1);
+    for (const h of W) { const n = (run.get(h) || 0) + 1; run.set(h, n);
+      if (n > (best.get(h) || 0)) best.set(h, n); }
+    for (const h of L) run.set(h, 0);
+    for (const side of [W, L]) {
+      for (let i = 0; i < side.length; i++) for (let j = i + 1; j < side.length; j++)
+        bump(pair, [side[i], side[j]].sort().join(' + '), 1);
+    }
+  }
+  const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0] || null;
+  return { n: ms.length, games: top(games), streak: top(best), pair: top(pair) };
+}
+
+function msDraw(x, s, st, probe) {
+  const F = '"Noto Sans KR","Pretendard",-apple-system,"Malgun Gothic",sans-serif';
+  const on = !probe, L = MSI.pad, W = MSI.w;
+  let y = MSI.pad + 10;
+  if (on) {
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = '#e8c863'; x.font = `700 15px ${F}`; x.fillText('월간 결산', L, y);
+    x.fillStyle = 'rgba(242,239,230,.5)'; x.font = `400 13px ${F}`;
+    x.textAlign = 'right'; x.fillText('R6 LADDER', W - L, y); x.textAlign = 'left';
+  }
+  y += 46;
+  if (on) { x.fillStyle = '#f2efe6'; x.font = `800 34px ${F}`; x.fillText(s.label, L, y); }
+  y += 26;
+  if (on) { x.fillStyle = 'rgba(242,239,230,.6)'; x.font = `400 15px ${F}`;
+    x.fillText(`${st.n}경기`, L, y); }
+
+  y += 22;
+  const line = (yy) => { if (!on) return; x.strokeStyle = 'rgba(255,255,255,.13)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(L, yy); x.lineTo(W - L, yy); x.stroke(); };
+  line(y);
+
+  const top3 = s.top3 || [];
+  const cols = ['#d9a520', '#a7b0bb', '#c0875a'];
+  top3.forEach((p, i) => {
+    y += i === 0 ? 56 : 46;
+    if (!on) return;
+    pcMedalOn(x, L + 13, y - 7, i === 0 ? 14 : 11, cols[i]);
+    x.fillStyle = i === 0 ? '#f2efe6' : 'rgba(242,239,230,.88)';
+    x.font = `${i === 0 ? '800 27px' : '700 20px'} ${F}`;
+    x.fillText(p.handle, L + 38, y);
+    const hw = x.measureText(p.handle).width;
+    x.fillStyle = 'rgba(242,239,230,.5)'; x.font = `400 14px ${F}`;
+    x.fillText(`${p.clan || ''}`, L + 44 + hw, y);
+    x.textAlign = 'right'; x.fillStyle = '#e8c863'; x.font = `800 ${i === 0 ? 24 : 18}px ${F}`;
+    x.fillText(`${p.point}점`, W - L, y);
+    x.fillStyle = 'rgba(242,239,230,.5)'; x.font = `400 13px ${F}`;
+    x.fillText(`${p.wins}승 ${p.losses}패`, W - L, y + 19);
+    x.textAlign = 'left';
+  });
+
+  y += 34; line(y);
+  const rows = [
+    ['최다 출전', st.games, (v) => `${v}경기`],
+    ['최다 연승', st.streak, (v) => `${v}연승`],
+    ['가장 많이 한 팀', st.pair, (v) => `${v}번`],
+  ].filter(r => r[1]);
+  rows.forEach(([k, ent, fmt]) => {
+    y += 36;
+    if (!on) return;
+    x.fillStyle = 'rgba(242,239,230,.5)'; x.font = `400 14px ${F}`; x.fillText(k, L, y);
+    x.fillStyle = '#f2efe6'; x.font = `700 17px ${F}`; x.fillText(ent[0], L + 130, y);
+    x.textAlign = 'right'; x.fillStyle = '#e8c863'; x.font = `700 16px ${F}`;
+    x.fillText(fmt(ent[1]), W - L, y); x.textAlign = 'left';
+  });
+
+  y += 40;
+  if (on) { x.fillStyle = 'rgba(242,239,230,.4)'; x.font = `400 13px ${F}`;
+    x.fillText('r6rank.co.kr', L, y); }
+  return y + MSI.pad - 8;
+}
+
+/** 캔버스에 메달 하나 — 카드와 결산이 같은 모양을 쓴다 */
+function pcMedalOn(x, cx, cy, r, color) { pciMedal(x, cx, cy, r, color); }
+
+function msCanvas(s, st) {
+  const S = 2;
+  const probe = document.createElement('canvas').getContext('2d');
+  const h = Math.round(msDraw(probe, s, st, true));
+  const c = document.createElement('canvas');
+  c.width = MSI.w * S; c.height = h * S;
+  const x = c.getContext('2d'); x.scale(S, S);
+  const g = x.createLinearGradient(0, 0, MSI.w, h);
+  g.addColorStop(0, '#2b2d25'); g.addColorStop(0.6, '#1b1d17'); g.addColorStop(1, '#24150f');
+  x.fillStyle = g; x.fillRect(0, 0, MSI.w, h);
+  const r = x.createRadialGradient(MSI.w * 0.88, -40, 10, MSI.w * 0.88, -40, MSI.w * 0.8);
+  r.addColorStop(0, 'rgba(201,32,26,.30)'); r.addColorStop(1, 'rgba(201,32,26,0)');
+  x.fillStyle = r; x.fillRect(0, 0, MSI.w, h);
+  msDraw(x, s, st, false);
+  return c;
+}
+
+async function msShare(id) {
+  const s = (seasons || []).find(v => v.id === id);
+  if (!s) { showToast('그 달을 찾지 못했습니다.'); return; }
+  try {
+    showToast('결산을 만드는 중…');
+    const detail = await loadSeasonDetail(id);
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const msg = await imgSend(msCanvas(s, msStats(detail)), `결산_${id}.png`);
+    if (msg) showToast(msg);
+  } catch (e) { showToast('결산을 만들지 못했습니다: ' + e.message); }
 }
 
 /** 클랜별 합산 순위. 소속 선수들의 포인트·승·패를 더한다. */
@@ -2854,6 +3178,43 @@ async function loadVoteStats(month) {
   } catch { voteStats = null; }
 }
 
+/**
+ * 출석 달력 히트맵 — 그 달에 날마다 몇 명이 투표했나.
+ *
+ * 사람별 합계 표로는 '어느 날 많이 모였나'를 알 수 없다. 깃허브 잔디처럼
+ * 날을 네모로 깔면 **빈 날과 붐빈 날이 한눈에** 보인다.
+ *
+ * 색은 그 달 최다 인원을 기준으로 다섯 칸으로 나눈다 — 절대값으로 자르면
+ * 사람이 적은 달은 통째로 옅고, 많은 달은 통째로 진해져 비교가 안 된다.
+ */
+function renderVoteHeat() {
+  const box = document.getElementById('voteHeat');
+  const grid = document.getElementById('voteHeatGrid');
+  if (!box || !grid) return;
+  const month = voteStats && voteStats.month;
+  const rows = (voteStats && voteStats.byDay) || [];
+  box.hidden = !month || !rows.length;
+  if (box.hidden) { grid.innerHTML = ''; return; }
+
+  const by = new Map(rows.map(r => [r.day, r.n]));
+  const max = Math.max(...rows.map(r => r.n), 1);
+  const [yy, mm] = month.split('-').map(Number);
+  const last = new Date(yy, mm, 0).getDate();
+  const lead = new Date(yy, mm - 1, 1).getDay();   // 그 달 1일의 요일
+  const today = playDay();
+
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<div class="vheat-d pad"></div>');
+  for (let d = 1; d <= last; d++) {
+    const day = `${month}-${String(d).padStart(2, '0')}`;
+    const n = by.get(day) || 0;
+    const lv = n === 0 ? 0 : Math.min(4, Math.ceil(n / max * 4));
+    cells.push(`<div class="vheat-d h${lv}${day === today ? ' today' : ''}"
+      title="${day} · ${n}명 투표">${d}</div>`);
+  }
+  grid.innerHTML = cells.join('');
+}
+
 function renderVoteStats() {
   const tbody = document.querySelector('#voteTable tbody');
   const empty = document.getElementById('voteEmpty');
@@ -2861,8 +3222,10 @@ function renderVoteStats() {
   const sel = document.getElementById('voteMonth');
   if (!tbody || !empty || !note) return;
 
-  if (!voteStats) { tbody.innerHTML = ''; empty.style.display = 'block'; note.textContent = ''; return; }
+  if (!voteStats) { tbody.innerHTML = ''; empty.style.display = 'block'; note.textContent = '';
+    renderVoteHeat(); return; }
 
+  renderVoteHeat();
   const { days, stats, months, month } = voteStats;
   if (sel) {
     sel.innerHTML = (months || []).map(m => {
@@ -7628,6 +7991,9 @@ function initRouletteEvents() {
       if (e.target && e.target.id && e.target.id.startsWith('rlSpin')) rlStagePost();
     });
   }
+
+  const share = document.getElementById('rlShareBtn');
+  if (share) share.addEventListener('click', rlShare);
 
   const refresh = document.getElementById('rlLogRefresh');
   if (refresh) refresh.addEventListener('click', () => loadRlLog(1));

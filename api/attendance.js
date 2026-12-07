@@ -206,12 +206,16 @@ async function voteStats(req, res) {
   const month = /^\d{4}-\d{2}$/.test(raw) ? raw : playDay().slice(0, 7);
   const like = month + '%';
 
-  const [days, counts, months, roster] = await Promise.all([
+  const [days, counts, months, roster, byDay] = await Promise.all([
     q(`SELECT COUNT(DISTINCT day)::int AS n FROM play_schedule WHERE day LIKE $1`, [like]),
     q(`SELECT handle, COUNT(DISTINCT day)::int AS n FROM play_schedule
         WHERE day LIKE $1 GROUP BY handle`, [like]),
     q(`SELECT DISTINCT substring(day, 1, 7) AS m FROM play_schedule ORDER BY m DESC`),
     q(`SELECT handle, clan FROM players ORDER BY handle`),
+    // 달력 히트맵용 — 날마다 몇 명이 투표했나. 사람별 합계(counts)로는
+    // '어느 날 많이 모였나'를 알 수 없다.
+    q(`SELECT day, COUNT(DISTINCT handle)::int AS n FROM play_schedule
+        WHERE day LIKE $1 GROUP BY day ORDER BY day`, [like]),
   ]);
 
   const by = new Map(counts.map(r => [r.handle, Number(r.n)]));
@@ -224,6 +228,7 @@ async function voteStats(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.status(200).json({
     month, months: list, days: total,
+    byDay: byDay.map(r => ({ day: r.day, n: Number(r.n) })),
     stats: roster.map(r => ({
       handle: r.handle, clan: r.clan,
       voted: by.get(r.handle) || 0,

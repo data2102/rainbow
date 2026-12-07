@@ -589,6 +589,47 @@ tbody tr:hover td{ background:var(--surface-sunken); }
           color:var(--text-secondary); padding:2px 0; }
 .hcard-r i{ margin-left:auto; font-style:normal; font-size:var(--fs-footnote); color:var(--text-tertiary); }
 
+.hcard-b{ margin-top:var(--sp-3); display:flex; justify-content:flex-end; }
+
+/* 출석 달력 히트맵 — 그 달에 날마다 몇 명이 투표했나 */
+.vheat{ margin-bottom:var(--sp-5); }
+.vheat-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:5px; max-width:360px; }
+.vheat-d{ aspect-ratio:1; border-radius:var(--radius-sm,5px); border:1px solid var(--border);
+          display:flex; align-items:center; justify-content:center;
+          font-size:var(--fs-footnote); color:var(--text-tertiary); }
+.vheat-d.pad{ border:none; background:none; }
+.vheat-d.h0{ background:var(--surface-sunken); }
+.vheat-d.h1{ background:#e7efdc; color:var(--text-secondary); }
+.vheat-d.h2{ background:#cadfb0; color:#3d5423; }
+.vheat-d.h3{ background:#9cc471; color:#2c3e18; }
+.vheat-d.h4{ background:#5f8f33; color:#fff; font-weight:var(--fw-bold); }
+.vheat-d.today{ outline:2px solid var(--accent); outline-offset:1px; }
+.vheat-legend{ display:flex; align-items:center; gap:4px; margin-top:var(--sp-3);
+               font-size:var(--fs-footnote); color:var(--text-tertiary); }
+.vheat-legend i{ width:13px; height:13px; border-radius:3px; border:1px solid var(--border); }
+.vheat-legend i.h0{ background:var(--surface-sunken); } .vheat-legend i.h1{ background:#e7efdc; }
+.vheat-legend i.h2{ background:#cadfb0; } .vheat-legend i.h3{ background:#9cc471; }
+.vheat-legend i.h4{ background:#5f8f33; }
+:root[data-theme="dark"] .vheat-d.h1{ background:#2c3824; color:var(--text-secondary); }
+:root[data-theme="dark"] .vheat-d.h2{ background:#3c4f2c; color:#d7e3c6; }
+:root[data-theme="dark"] .vheat-d.h3{ background:#52703a; color:#e8f0dd; }
+:root[data-theme="dark"] .vheat-d.h4{ background:#72a04b; color:#101309; }
+:root[data-theme="dark"] .vheat-legend i.h1{ background:#2c3824; }
+:root[data-theme="dark"] .vheat-legend i.h2{ background:#3c4f2c; }
+:root[data-theme="dark"] .vheat-legend i.h3{ background:#52703a; }
+:root[data-theme="dark"] .vheat-legend i.h4{ background:#72a04b; }
+
+/* 선수 카드 — 달마다 포인트 꺾은선 */
+.pc-trend{ position:relative; margin-top:var(--sp-2); }
+.pc-trend svg{ width:100%; height:76px; display:block; overflow:visible; }
+.pt-area{ fill:var(--accent); opacity:.10; }
+.pt-line{ fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.pt-dot{ fill:var(--accent); }
+.pt-dot.live{ fill:var(--surface); stroke:var(--accent); stroke-width:2; }
+.pt-x{ position:relative; height:16px; margin-top:2px; }
+.pt-x span{ position:absolute; transform:translateX(-50%); font-size:var(--fs-footnote);
+            color:var(--text-tertiary); white-space:nowrap; }
+
 /* 선수 카드 저장 단추 */
 .pc-save{ display:flex; justify-content:flex-end; margin-top:var(--sp-3); }
 
@@ -4151,6 +4192,12 @@ if (/[?&]room=\d+/.test(location.search)) {
       </div>
       <div class="foot-note" style="margin-top:0;margin-bottom:12px;" id="voteNote"></div>
       <div class="table-wrap">
+        <div class="vheat" id="voteHeat" hidden>
+          <div class="vheat-grid" id="voteHeatGrid"></div>
+          <div class="vheat-legend">
+            <span>적음</span><i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span>많음</span>
+          </div>
+        </div>
         <table id="voteTable" class="vote-table">
           <thead>
             <tr>
@@ -4204,6 +4251,7 @@ if (/[?&]room=\d+/.test(location.search)) {
       <div class="panel-head">
         <h2>이번 판 · This Round</h2>
         <span class="rl-when" id="rlWhen"></span>
+        <button type="button" class="btn-mini" id="rlShareBtn" style="margin-left:auto;">결과 이미지</button>
       </div>
       <div id="rlMatches"></div>
     </div>

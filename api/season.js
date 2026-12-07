@@ -101,7 +101,7 @@ async function detail(id, current) {
  */
 async function career(handle, current) {
   const seasonId = current ? current.id : null;
-  const [totals, month, mine, mate] = await Promise.all([
+  const [totals, month, mine, mate, byMonth] = await Promise.all([
     // 모두의 누적 점수. 등수를 매기려면 남들 것도 있어야 한다.
     //
     // 지금 명단에 있는 사람만 센다. 경기 기록은 계정을 지워도 남으므로
@@ -129,6 +129,13 @@ async function career(handle, current) {
           AND (winners @> jsonb_build_array(jsonb_build_object('handle', $1::text))
                OR losers @> to_jsonb($1::text))`,
       seasonId ? [handle, seasonId] : [handle]),
+    // 달마다의 성적. 카드에 그리는 작은 꺾은선용이다 — 마감할 때 저장해 둔
+    // 값이라 다시 세지 않는다. 이번 달은 아직 여기 없으므로 players 로 잇는다.
+    q(`SELECT s.id, s.label, s.starts_at,
+              st.point, st.wins, st.losses, st.rank
+         FROM seasons s
+         JOIN season_standings st ON st.season_id = s.id AND st.handle = $1
+        ORDER BY s.starts_at ASC`, [handle]),
   ]);
 
   const me = totals.find(t => t.handle === handle);
@@ -203,6 +210,17 @@ async function career(handle, current) {
     ratioOf: all.ratioOf,
     total: all,
     month: now,
+    // 지난 달들 + 이번 달. 한 달이라도 뛴 달만 담는다.
+    months: [
+      ...byMonth.map(r => ({
+        id: r.id, label: r.label, point: r.point,
+        wins: r.wins, losses: r.losses, rank: r.rank,
+      })),
+      ...(current ? [{
+        id: current.id, label: current.label, point: now.point,
+        wins: now.wins, losses: now.losses, rank: now.rank, live: true,
+      }] : []),
+    ],
     mates: [...map.values()],
   };
 }
