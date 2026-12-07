@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 201;
+const APP_VERSION = 202;
 let toldToRefresh = false;
 
 /**
@@ -1486,7 +1486,7 @@ function renderHallOfFame() {
       <div class="hcard-1">${medalIcon(1)}<b>${whoName(first.handle)}</b>
         <span class="hsub">${first.point}점 · ${first.wins}승 ${first.losses}패</span></div>
       ${rest}
-      <div class="hcard-b"><button type="button" class="btn-mini" data-msshare="${esc(s.id)}">결산 이미지</button></div>
+      <div class="hcard-b"><button type="button" class="btn-mini" data-msshare="${esc(s.id)}">월 결산 공유하기</button></div>
     </div>`;
   }).join('');
 }
