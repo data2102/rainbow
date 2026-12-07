@@ -446,7 +446,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 202;
+const APP_VERSION = 203;
 let toldToRefresh = false;
 
 /**
@@ -1226,7 +1226,7 @@ function pcBody(d) {
     ${pcTrend(d.months)}
     <div class="pc-foot">궁합은 이번 달 기록입니다 · 취소된 경기는 빠집니다.</div>
     <div class="pc-save">
-      <button type="button" class="btn-mini" data-pcsave="${esc(d.handle || '')}">카드 이미지 저장</button>
+      <button type="button" class="btn-share" data-pcsave="${esc(d.handle || '')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M8 8l4-4 4 4"/><path d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg>선수 카드 공유하기</button>
     </div>`;
 }
 
@@ -1486,7 +1486,7 @@ function renderHallOfFame() {
       <div class="hcard-1">${medalIcon(1)}<b>${whoName(first.handle)}</b>
         <span class="hsub">${first.point}점 · ${first.wins}승 ${first.losses}패</span></div>
       ${rest}
-      <div class="hcard-b"><button type="button" class="btn-mini" data-msshare="${esc(s.id)}">월 결산 공유하기</button></div>
+      <div class="hcard-b"><button type="button" class="btn-share" data-msshare="${esc(s.id)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M8 8l4-4 4 4"/><path d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg>월 결산 공유하기</button></div>
     </div>`;
   }).join('');
 }

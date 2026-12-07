@@ -1143,6 +1143,25 @@ textarea{ resize:vertical; line-height:var(--lh-body); }
   font-family:inherit; font-size:var(--fs-footnote); font-weight:var(--fw-medium);
   cursor:pointer; border:1px solid transparent;
 }
+/* 공유 단추 — 화면에 여럿 흩어져 있어 **조용해야 한다.**
+   btn-mini 는 배경을 안 정해 브라우저 기본 회색이 깔리는데, 어두운 판 위에서는
+   밝은 네모가 떠 보인다. 배경을 없애고 테두리만 두어 판에 얹힌 것처럼 둔다.
+   누를 수 있다는 신호는 아이콘과 테두리가 맡고, 손을 올리면 빨강으로 바뀐다. */
+.btn-share{
+  display:inline-flex; align-items:center; gap:6px;
+  background:transparent; color:var(--text-secondary);
+  border:1px solid var(--border-strong); border-radius:var(--radius-pill);
+  padding:var(--sp-2) var(--sp-4);
+  font-family:inherit; font-size:var(--fs-footnote); font-weight:var(--fw-medium);
+  line-height:1; cursor:pointer; white-space:nowrap;
+  transition:border-color var(--dur-fast) var(--ease-standard),
+             color var(--dur-fast) var(--ease-standard),
+             background var(--dur-fast) var(--ease-standard);
+}
+.btn-share:hover{ border-color:var(--accent); color:var(--accent); background:var(--accent-bg); }
+.btn-share:active{ background:var(--accent-bg); border-color:var(--accent-pressed); }
+.btn-share svg{ width:14px; height:14px; flex:none; }
+
 .btn-approve{ background:var(--accent); color:var(--on-accent); }
 .btn-approve:hover{ background:var(--accent-hover); }
 .btn-reject{ background:var(--surface); color:var(--danger); border-color:var(--border-strong); }
@@ -4251,7 +4270,12 @@ if (/[?&]room=\d+/.test(location.search)) {
       <div class="panel-head">
         <h2>이번 판 · This Round</h2>
         <span class="rl-when" id="rlWhen"></span>
-        <button type="button" class="btn-mini" id="rlShareBtn" style="margin-left:auto;">룰렛 결과 공유하기</button>
+        <button type="button" class="btn-share" id="rlShareBtn" style="margin-left:auto;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 16V4"/><path d="M8 8l4-4 4 4"/>
+            <path d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4"/>
+          </svg>룰렛 결과 공유하기</button>
       </div>
       <div id="rlMatches"></div>
     </div>
