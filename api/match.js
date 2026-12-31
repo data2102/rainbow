@@ -272,16 +272,89 @@ function shuffle(a) {
 /**
  * 팀을 나누는 방식.
  *
- *   'random'   — 완전 무작위. 승률도, 최근에 같은 편이었는지도 보지 않는다.
+ *   'fresh'    — 무작위로 섞되 **계속 같은 편이던 짝을 떼어 놓는다**. 승률은 안 본다.
+ *   'random'   — 완전 무작위. 아무것도 보지 않는다.
  *   'balanced' — 두 팀의 누적 승률 평균이 비슷해지도록 나누고, 그중 최근에 덜
  *                묶인 조합에서 무작위로 뽑는다(`splitTeams`). 포인트는 안 본다.
  *
- * 2026-12-31 에 'random' 으로 바꿨다(v207). **되돌리려면 이 값만 'balanced' 로
- * 바꾸면 된다** — 예전 규칙은 아래에 그대로 살아 있다. 룰렛 화면의 안내문
- * (`r6_ladder.html`)도 같이 고쳐야 한다. 그래서 'balanced' 쪽 코드는 지금 안
- * 불리더라도 지우지 말 것.
+ * 2026-12-31 에 'balanced' → 'random'(v207) → 'fresh'(v208) 로 바꿨다.
+ * **되돌리려면 이 값만 바꾸면 된다.** 룰렛 화면의 안내문(`r6_ladder.html`)도
+ * 같이 고쳐야 한다. 지금 안 불리는 쪽 코드도 지우지 말 것.
  */
-const SPLIT_MODE = 'random';
+const SPLIT_MODE = 'fresh';
+
+/** 연속 기록을 찾으러 돌아볼 판 수. 며칠 쉰 사람의 지난 판도 잡히게 넉넉히 둔다. */
+const STREAK_WINDOW = 30;
+/** 연속 한 번마다 벌점이 몇 배가 되는지. 3연속 하나가 1연속 여럿보다 무거워야 한다. */
+const STREAK_BASE = 3;
+/** 벌점이 가장 적은 조합에서 이만큼(나온 폭의 비율)까지는 같이 제비를 뽑는다. */
+const FRESH_SLACK = 0.05;
+
+/**
+ * 짝마다 **지금 몇 판째 연속으로 같은 편인지**. 둘이 같이 나온 판만 센다.
+ * 갈라진 판을 만나면 거기서 끊긴다.
+ */
+async function recentStreaks(c) {
+  const { rows } = await c.query(
+    `SELECT teams, team_a, team_b FROM host_draws ORDER BY ts DESC LIMIT $1`, [STREAK_WINDOW]
+  );
+  // teams 가 생기기 전 기록은 team_a·team_b 에만 있다
+  return streaksOf(rows.map(r => ((r.teams && r.teams.length)
+    ? r.teams.map(t => t.order || [])
+    : [r.team_a || [], r.team_b || []])));
+}
+
+/** draws 는 최근 판이 앞이다. 한 판은 팀(아이디 배열)의 배열. */
+function streaksOf(draws) {
+  const run = new Map(), done = new Set();
+  for (const parts of draws) {
+    const at = parts.flatMap((part, i) => part.map(h => [h, i]));
+    for (let x = 0; x < at.length; x++) {
+      for (let y = x + 1; y < at.length; y++) {
+        const k = pairKey(at[x][0], at[y][0]);
+        if (done.has(k)) continue;
+        if (at[x][1] === at[y][1]) run.set(k, (run.get(k) || 0) + 1);
+        else done.add(k);
+      }
+    }
+  }
+  return run;
+}
+
+/**
+ * 무작위로 여러 번 섞어 보고, 계속 같은 편이던 짝이 가장 적게 든 것들 중에서
+ * 제비를 뽑는다. 승률은 보지 않는다.
+ *
+ * **같은 편이 아예 안 되게 할 수는 없다.** 여덟 명을 4:4 로 나누면 직전 판의
+ * 같은 편 가운데 적어도 셋 중 하나는 또 만난다. 그래서 '한 번 더'가 아니라
+ * **'계속'** 을 막는다 — 연속이 길수록 벌점이 세 배씩 커진다.
+ *
+ * 11~12월 실제 명단 254판을 차례로 돌려 잰 값(1000짝당):
+ *                       3연속   4연속   최장
+ *   완전 무작위          46.7    20.7   11판
+ *   최근 10판 횟수(예전)  39.2    11.8   10판
+ *   연속 벌점(지금)       19.0     1.3    6판
+ */
+function splitFresh(rows, sizes, run) {
+  const tries = [];
+  for (let t = 0; t < SPLIT_TRIES; t++) {
+    const parts = splitRandom(rows, sizes);
+    let cost = 0;
+    for (const part of parts) {
+      for (let x = 0; x < part.length; x++) {
+        for (let y = x + 1; y < part.length; y++) {
+          const n = run.get(pairKey(part[x], part[y])) || 0;
+          if (n) cost += STREAK_BASE ** Math.min(n, 6) - 1;
+        }
+      }
+    }
+    tries.push({ parts, cost });
+  }
+  const low = Math.min(...tries.map(t => t.cost));
+  const span = Math.max(...tries.map(t => t.cost)) - low;
+  const ok = tries.filter(t => t.cost <= low + span * FRESH_SLACK);
+  return ok[randomInt(ok.length)].parts;
+}
 
 /**
  * 완전 무작위로 나눈다. 모든 조합이 같은 확률로 나온다.
@@ -764,6 +837,8 @@ async function hostDraw(req, res, b) {
         const seen = await recentTeammates(c);
         const rate = await careerRates(c, entries);
         parts = splitTeams(rows, sizes, seen, rules.apart, rate, rules.spread);
+      } else if (SPLIT_MODE === 'fresh') {
+        parts = splitFresh(rows, sizes, await recentStreaks(c));
       } else {
         parts = splitRandom(rows, sizes);
       }
