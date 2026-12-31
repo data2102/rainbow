@@ -4244,7 +4244,7 @@ if (/[?&]room=\d+/.test(location.search)) {
       </div>
       <div class="foot-note" style="margin-top:0;margin-bottom:14px;">
         경기 규모를 고르고 그만큼 체크하면 <b>A·B 팀으로 나누고 팀마다 호스트를 한 명씩</b> 뽑습니다 ·
-        팀은 <b>이번 달 포인트로 균형을 맞춰</b> 나눕니다 ·
+        팀은 <b>완전 무작위</b>로 나눕니다 ·
         팀도 호스트도 <b>서버가 정하고 아래 기록에 남습니다</b> — 돌린 사람이 짜 넣을 수 없습니다.
       </div>
 
@@ -5739,7 +5739,7 @@ async function refreshVisibleTab() {
  * 그 사람 자리는 "아직 못 쟀음"으로 비워둔다.
  */
 const PING_VERSION = 3;
-const APP_VERSION = 206;
+const APP_VERSION = 207;
 let toldToRefresh = false;
 
 /**

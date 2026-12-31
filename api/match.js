@@ -270,6 +270,32 @@ function shuffle(a) {
 }
 
 /**
+ * 팀을 나누는 방식.
+ *
+ *   'random'   — 완전 무작위. 승률도, 최근에 같은 편이었는지도 보지 않는다.
+ *   'balanced' — 두 팀의 누적 승률 평균이 비슷해지도록 나누고, 그중 최근에 덜
+ *                묶인 조합에서 무작위로 뽑는다(`splitTeams`). 포인트는 안 본다.
+ *
+ * 2026-12-31 에 'random' 으로 바꿨다(v207). **되돌리려면 이 값만 'balanced' 로
+ * 바꾸면 된다** — 예전 규칙은 아래에 그대로 살아 있다. 룰렛 화면의 안내문
+ * (`r6_ladder.html`)도 같이 고쳐야 한다. 그래서 'balanced' 쪽 코드는 지금 안
+ * 불리더라도 지우지 말 것.
+ */
+const SPLIT_MODE = 'random';
+
+/**
+ * 완전 무작위로 나눈다. 모든 조합이 같은 확률로 나온다.
+ * 경기마다 인원이 다를 수 있으므로(6:6 · 5:5) 경기 순서만 짝째로 섞는다.
+ */
+function splitRandom(rows, sizes) {
+  const games = [];
+  for (let i = 0; i < sizes.length; i += 2) games.push([sizes[i], sizes[i + 1]]);
+  const mix = shuffle(rows.map(p => p.handle));
+  let at = 0;
+  return shuffle(games).flat().map(n => mix.slice(at, at += n));
+}
+
+/**
  * 몇 가지 조합을 만들어 보고 고를지. 여덟 명이면 서로 다른 조합이 35가지뿐이라
  * 이 정도면 거의 다 나온다.
  */
@@ -731,11 +757,16 @@ async function hostDraw(req, res, b) {
 
       // 팀 안의 차례가 곧 호스트 순번이다 — 1순위가 호스트를 못 잡으면 2순위,
       // 그래도 안 되면 3순위가 맡는다. 이 밤에 이미 맡은 사람은 뒤로 민다.
-      // 최근에 같은 편이었던 짝은 덜 묶이게 한다
-      const seen = await recentTeammates(c);
-      const rate = await careerRates(c, entries);
       const rules = await loadRules(c);
-      const parts = splitTeams(rows, sizes, seen, rules.apart, rate, rules.spread);
+      let parts;
+      if (SPLIT_MODE === 'balanced') {
+        // 최근에 같은 편이었던 짝은 덜 묶이게 한다
+        const seen = await recentTeammates(c);
+        const rate = await careerRates(c, entries);
+        parts = splitTeams(rows, sizes, seen, rules.apart, rate, rules.spread);
+      } else {
+        parts = splitRandom(rows, sizes);
+      }
       const names = TEAM_NAMES.slice(0, teams);
       const today = await hostCountToday(c);
       const teamRows = parts.map((handles, i) => ({
